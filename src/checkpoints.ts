@@ -49,6 +49,21 @@ export const temporaryCheckpointDirectory = (commonDir: string): string =>
 /** What a checkpoint records beside its tree: what it left out, so that nothing it did not keep is touched */
 interface Recorded { notKept: string[] }
 
+/**
+ * Copies an index with its date. Git reads a file again when it is no older than the index that lists it, since one
+ * rewritten in the second it was listed in can look the same from outside; under a copy dated now, no file is. A
+ * repository with no index yet, or one that can't be copied, gets none, and every file is read. The date is taken
+ * first, so that it is never newer than what is copied, and in whole seconds, which is as finely as most gits
+ * compare it.
+ */
+async function copyIndex(from: string, to: string): Promise<void> {
+  const taken = await fs.stat(from).catch(() => undefined)
+  const copied = taken && await fs.copyFile(from, to).then(() => true, () => false)
+  if (!copied) return
+  const seconds = Math.floor(taken.mtimeMs / 1000)
+  await fs.utimes(to, seconds, seconds)
+}
+
 export class CheckpointStore {
   /** Every change to the store, one at a time: a prune made while a checkpoint is being written would take its objects */
   private line: Promise<unknown> = Promise.resolve()
@@ -155,7 +170,7 @@ export class CheckpointStore {
   private async treeOf(env: NodeJS.ProcessEnv, where: { top: string; gitDir: string }, paths: string[] | undefined, seed: string | 'index' | undefined, leaveOut: string[]): Promise<string> {
     if (seed === 'index') {
       // The repository's index knows which files have not changed since they were last read, so only the rest are
-      await fs.copyFile(path.join(where.gitDir, 'index'), env.GIT_INDEX_FILE!).catch(() => {})
+      await copyIndex(path.join(where.gitDir, 'index'), env.GIT_INDEX_FILE!)
     } else if (seed) {
       const read = await this.runner.write(['-C', where.top, 'read-tree', seed], { env })
       if (!read.success) throw failure(read, 'Failed to read a checkpoint')
