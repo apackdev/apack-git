@@ -103,6 +103,6 @@ macOS, git 2.38.1 first on `PATH` for the suite, load 18 to 26.
   no conflict`. A runner has no git identity of its own, and unlike macOS cannot make one up from the user and host
   names, so the merge the script makes refused before it started. Fixed in `6b6c54d` by telling the merge who it is
   by, as the script's commits already were.
-- [Run 44302131547](https://github.com/spankyed/apack-git/actions/runs/44302131547) on `6b6c54d`: all ten jobs passed,
+- [Run 44302131547](https://github.com/apackdev/apack-git/actions/runs/44302131547) on `6b6c54d`: all ten jobs passed,
   `suite` on ubuntu-24.04, macos-15 and windows-2025, `git` on Debian 12, Apple git and the 2.35.0 floor, `budgets`
   on all three, and `ci-pass`.

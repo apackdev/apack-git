@@ -7,7 +7,7 @@ is in the middle of. It says which parts of that differ since the last time it w
 windows only what is new. And it makes the reads and writes such a panel makes, from staging one piece of a file's
 change to rewriting the last few commits, each of which can be undone where it destroys something.
 
-It is the git engine of [apack](https://github.com/spankyed/apack), in a repository of its own so that it is
+It is the git engine of [apack](https://github.com/apackdev/apack), in a repository of its own so that it is
 checked on Linux, macOS and Windows on every push.
 
 ```ts
@@ -177,7 +177,7 @@ prerelease, `pkg-<commit>`, holding the package as `npm pack` packs it and a `SH
 of this repository and no build:
 
 ```bash
-npm install https://github.com/spankyed/apack-git/releases/download/pkg-<commit>/apackdev-git-0.1.0.tgz
+npm install https://github.com/apackdev/apack-git/releases/download/pkg-<commit>/apackdev-git-0.1.0.tgz
 ```
 
 The lockfile records the bytes' integrity, so a prerelease, once written, keeps its package; one CI missed, such as a

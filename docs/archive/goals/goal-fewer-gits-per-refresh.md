@@ -53,7 +53,7 @@ Out:
 ## Current handoff
 
 Closed. Every phase landed on `feat/fewer-gits-per-refresh`
-([spankyed/apack-git#44](https://github.com/spankyed/apack-git/pull/44)); see the Outcome.
+([apackdev/apack-git#44](https://github.com/apackdev/apack-git/pull/44)); see the Outcome.
 
 ## Decisions
 
@@ -124,7 +124,7 @@ common operation starts is asserted in `tests/gits-started.spec.ts`.
 | 5. What starting a git costs on Windows | Done | `4413822`; CI's Windows `budgets` job printed `starting a git: 25 ms by the PATH, 24 ms directly`: the second process costs about a millisecond |
 
 `README.md` says what a hint asks git, `CLAUDE.md` names `src/settings.ts` and the count spec, and `REFERENCE.md` is
-regenerated. On macOS the four commands passed on `4413822` (580 passed, 4 skipped). CI's [run 44535391686](https://github.com/spankyed/apack-git/actions/runs/44535391686) on `e2418a9` passed all ten jobs: the suite on Linux, macOS and Windows, the `git` jobs on Debian 12's git, Apple's and 2.35.0, and the budgets on all three. The checkpoint log
+regenerated. On macOS the four commands passed on `4413822` (580 passed, 4 skipped). CI's [run 44535391686](https://github.com/apackdev/apack-git/actions/runs/44535391686) on `e2418a9` passed all ten jobs: the suite on Linux, macOS and Windows, the `git` jobs on Debian 12's git, Apple's and 2.35.0, and the budgets on all three. The checkpoint log
 is [the evidence](../../evidence/fewer-gits-per-refresh.md).
 
 What a host does with the Windows reading is the host's to decide. The consumer need not change: its watcher actor
