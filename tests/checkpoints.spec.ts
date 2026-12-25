@@ -80,6 +80,26 @@ it('takes a copy, says what changed since, and puts it back, leaving the reposit
   expect(fs.existsSync(path.join(store, 'HEAD')), 'and what was written is in the store').toBe(true);
 });
 
+it('copies a file rewritten at the same size in the second it was staged in, and says it changed', async () => {
+  const { root, repo, git } = await repository();
+  const b = path.join(root, 'b.txt');
+  // One second for the file, the index that lists it and the rewrite, which leaves git only its content to go by
+  const second = Math.floor(Date.now() / 1000) - 60;
+  await git('config', 'core.trustctime', 'false');
+  fs.utimesSync(b, second, second);
+  await git('add', 'b.txt');
+  fs.utimesSync(path.join(root, '.git', 'index'), second, second);
+  const { id: from } = await repo.checkpoint();
+  fs.writeFileSync(b, 'bee, stagee\n');
+  fs.utimesSync(b, second, second);
+
+  expect(await repo.changedSince(from)).toEqual([{ path: 'b.txt', change: 'modified' }]);
+  const { id } = await repo.checkpoint();
+  fs.writeFileSync(b, 'bee, later\n');
+  await repo.restoreCheckpoint(id);
+  expect(read(root, 'b.txt')).toBe('bee, stagee\n');
+});
+
 it('leaves out what the tree, the repository and the user ignore, and never touches it', async () => {
   const { root, repo } = await repository();
 
