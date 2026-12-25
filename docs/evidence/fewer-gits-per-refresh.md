@@ -106,7 +106,7 @@ the budgets' own git 2.39.5 (Apple).
 
 ## 2026-11-19, CI (`e2418a9`)
 
-[Run 44535391686](https://github.com/spankyed/apack-git/actions/runs/44535391686): all ten jobs passed, `suite` on
+[Run 44535391686](https://github.com/apackdev/apack-git/actions/runs/44535391686): all ten jobs passed, `suite` on
 ubuntu-24.04, macos-15 and windows-2025 (Phase 4's real-watch case among them), `git` on Debian 12, Apple git and
 the 2.35.0 floor, `budgets` on all three, and `ci-pass`.
 

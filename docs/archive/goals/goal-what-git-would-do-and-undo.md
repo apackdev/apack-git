@@ -57,7 +57,7 @@ Out:
 ## Current handoff
 
 Closed. Every phase landed on `feat/undo-list-and-named-failures`
-([spankyed/apack-git#43](https://github.com/spankyed/apack-git/pull/43)); see the Outcome. Nothing is left to hand
+([apackdev/apack-git#43](https://github.com/apackdev/apack-git/pull/43)); see the Outcome. Nothing is left to hand
 off: the deferred phases have their own plans, and the consumer's changes are listed in the plan.
 
 ## Decisions
@@ -114,12 +114,12 @@ A host can list what can be undone and why not (`undoables`), undo the entry it 
 put a discard back the same way. A checkout, a merge or a pull refused over local changes names the files in the way,
 and a push a hosting service refused names its rule. The budgets count the gits each reading starts, and a conflict's
 sides are read through the git kept open, which ends when trust is refused. All of it is on
-`feat/undo-list-and-named-failures`, [spankyed/apack-git#43](https://github.com/spankyed/apack-git/pull/43).
+`feat/undo-list-and-named-failures`, [apackdev/apack-git#43](https://github.com/apackdev/apack-git/pull/43).
 
 | Phase | Disposition | Source and evidence |
 |---|---|---|
 | 1. The documentation describes discards as checkpoints | Done | `bb24b4e` |
-| 2. An undo moves the branch it recorded | Done | `0b00d6f`, through [#42](https://github.com/spankyed/apack-git/pull/42)'s CI |
+| 2. An undo moves the branch it recorded | Done | `0b00d6f`, through [#42](https://github.com/apackdev/apack-git/pull/42)'s CI |
 | 3. `undoables`, undo by id, three codes | Done | `add9bb5`; `tests/undo.spec.ts`, and a mutation in the evidence |
 | 4. A discard is in the journal, and `undo` puts it back | Done, with a finding | `ceb2abb`; a file already put back is restored, not left (plan section 4) |
 | 5. `LocalChangesError.files`, `HostRefusedError.rule` | Done | `5e47156`; `tests/failures.spec.ts`, `tests/named-failures.spec.ts`, a mutation |
@@ -128,7 +128,7 @@ sides are read through the git kept open, which ends when trust is refused. All 
 
 `README.md` describes undo and its list, discards, the two failure facts and the git kept open; `CLAUDE.md` holds the
 rule for facts read from git's output; `REFERENCE.md` is regenerated. On macOS the four commands passed on
-`4fbf892` (560 passed, 6 skipped); CI's run on `6b6c54d`, the last commit with code, passed all ten jobs ([run 44302131547](https://github.com/spankyed/apack-git/actions/runs/44302131547)): the suite on Linux, macOS and Windows, the `git` jobs on Debian 12's git, Apple's and 2.35.0, and the budgets on all three. The checkpoint log
+`4fbf892` (560 passed, 6 skipped); CI's run on `6b6c54d`, the last commit with code, passed all ten jobs ([run 44302131547](https://github.com/apackdev/apack-git/actions/runs/44302131547)): the suite on Linux, macOS and Windows, the `git` jobs on Debian 12's git, Apple's and 2.35.0, and the budgets on all three. The checkpoint log
 is [the evidence](../../evidence/what-git-would-do-and-undo.md).
 
 Out of this goal, each with its plan: [the previews](../../plans/deferred/preview-cherry-pick-and-rebase.md),
