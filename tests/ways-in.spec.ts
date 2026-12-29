@@ -222,7 +222,9 @@ describe.each(WAYS)('a checkout opened $way', ({ open, at, isThere = true }) => 
       fs.mkdirSync(path.join(top, folder));
       write(`${folder}/made.js`, 'made\n');
     }
-    expect(await repo.listIgnoredDirectories()).toEqual(['out', 'src/out']);
+    // A link in the checkout is ignored too. What Windows has for one is a folder to git, so there it is among them
+    const link = process.platform === 'win32' && fs.existsSync(path.join(top, 'linked')) ? ['linked'] : [];
+    expect(await repo.listIgnoredDirectories()).toEqual([...link, 'out', 'src/out']);
   });
 
   case_('is asked about before it runs anything, and again once a file its settings include names a program', async () => {
