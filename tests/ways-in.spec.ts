@@ -23,10 +23,10 @@ const STAGED = 'b one\nb staged\n';
 const NOW = 'b one\nb now\n';
 
 type Checkout = Awaited<ReturnType<typeof checkout>>;
-async function checkout() {
+async function checkout(name = 'checkout') {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'apack-ways-in-')));
   cleanups.push(() => removeDirectory(base));
-  const top = path.join(base, 'real', 'checkout');
+  const top = path.join(base, 'real', name);
   const write = (file: string, content: string) => fs.writeFileSync(path.join(top, file), content);
   fs.mkdirSync(path.join(top, FOLDER), { recursive: true });
   await git(top, 'init', '--quiet', '--initial-branch=main');
@@ -267,4 +267,25 @@ describe.each(WAYS)('a checkout opened $way', ({ open, at, isThere = true }) => 
       await expect(repo.readFileBytes(file), file).rejects.toThrow('through a symbolic link');
     }
   });
+});
+
+// Windows lets no name end with a space
+const SPACED = process.platform === 'win32' ? ' checkout' : ' checkout ';
+it.each(['', ' folder'])('reads a checkout whose name and folders begin and end with a space, opened at %j', async (at) => {
+  const { top, write } = await checkout(SPACED);
+  fs.mkdirSync(path.join(top, ' folder'));
+  write(' folder/c.txt', 'c one\n');
+  await git(top, 'add', ' folder/c.txt');
+  await git(top, 'commit', '--quiet', '-m', 'third', '--', ' folder/c.txt');
+  write(' folder/c.txt', 'c now\n');
+  const repo = new GitRepository(path.join(top, at));
+  cleanups.push(() => repo.close());
+
+  for (const file of [' folder/c.txt', path.join(top, ' folder/c.txt')]) {
+    expect(await repo.readFileContent(file, 'HEAD'), file).toBe('c one\n');
+    expect(await repo.readFileContent(file), file).toBe('c now\n');
+    expect(await repo.readDiffs([file]), file).toContain('-c one\n+c now\n');
+    expect(await repo.blame(file, { revision: 'HEAD' }), file).toHaveLength(1);
+    expect((await repo.history({ path: file })).commits.map(commit => commit.subject), file).toEqual(['third']);
+  }
 });

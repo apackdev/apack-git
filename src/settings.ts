@@ -19,7 +19,8 @@ export async function locate(ask: ReadGit): Promise<LocatedDirectories | undefin
   let result = await ask([...where, '--show-toplevel'])
   // In a bare repository `--show-toplevel` refuses; ask again without it
   if (!result.success && /must be run in a work tree/i.test(result.error ?? '')) result = await ask(where)
-  const [gitDir, commonDir, prefix, top] = (result.success ? result.output ?? '' : '').split('\n').map(line => line.trim())
+  // One a line, just as they are: a folder's name may begin or end with a space
+  const [gitDir, commonDir, prefix, top] = (result.success ? result.output ?? '' : '').split('\n')
   if (!gitDir || !commonDir) return undefined
   // Spelled as this platform does: git writes `/` on every one
   return { gitDir: path.resolve(gitDir), commonDir: path.resolve(commonDir), prefix: prefix ?? '', ...(top && { top: path.resolve(top) }) }
