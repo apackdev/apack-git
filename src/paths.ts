@@ -24,9 +24,9 @@ export function relativeWithin(root: string, candidate: string): string | undefi
   return relative
 }
 
-/** Lexical fallback for the checkout root when git did not report `--show-toplevel` */
-export function fallbackTop(workingDirectory: string, directories: GitDirectories | null | undefined): string {
-  return path.resolve(workingDirectory, ...(directories?.prefix ?? '').split('/').filter(Boolean).map(() => '..'))
+/** The top of the checkout that `folder` is in: as far up from it as git says it is down */
+export function topOver(folder: string, directories: GitDirectories | null | undefined): string {
+  return path.resolve(folder, ...(directories?.prefix ?? '').split('/').filter(Boolean).map(() => '..'))
 }
 
 /** Where a checkout is open: the folder as its host spells it, git's name for that folder (`src/`, empty at the top), and the top */

@@ -135,7 +135,8 @@ interface Opened { directory: string; ignore: string[]; onChanges: (error: Error
 /**
  * Runs `steps` over a fresh checkout, a step at a time. After each, the watcher is handed what changed, the
  * repository reads what the watcher said, and a repository that has read nothing reads everything. Answers the
- * first step after which the two differ, with both, or nothing when they never do.
+ * first step after which the two differ, with both, or nothing when they never do. The watched one is opened at the
+ * folder `at` of the checkout, and the other at its top: they are to say the same.
  */
 export async function runSequence(
   steps: readonly Step[],
@@ -144,7 +145,7 @@ export async function runSequence(
    * platform. `platform`: the platform's own watch reports what it sees, and each step waits up to `settleMs` for
    * the watcher to report. That is the longer command's (`npm run soak:sequences`), which reports and gates nothing
    */
-  { watch = 'handed', settleMs = 2_000 }: { watch?: 'handed' | 'platform'; settleMs?: number } = {},
+  { watch = 'handed', settleMs = 2_000, at = '' }: { watch?: 'handed' | 'platform'; settleMs?: number; at?: string } = {},
 ): Promise<{ step: number; held: RepositorySnapshot; truth: RepositorySnapshot } | undefined> {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'apack-sequence-')))
   const opened: Opened[] = []
@@ -162,7 +163,8 @@ export async function runSequence(
     followed.set(fs.realpathSync.native(path.dirname(file)) + path.sep + path.basename(file), onChange)
     return { close() { followed.delete(file) }, look() {} }
   }
-  const watcher = watch === 'handed' ? new GitWatcherService(root, { subscribe, followFile }) : new GitWatcherService(root)
+  const folder = path.join(root, at)
+  const watcher = watch === 'handed' ? new GitWatcherService(folder, { subscribe, followFile }) : new GitWatcherService(folder)
   try {
     await git(root, 'init', '--quiet', '--initial-branch=main')
     fs.mkdirSync(path.join(root, 'src', 'deep'), { recursive: true })
@@ -171,7 +173,7 @@ export async function runSequence(
     await git(root, 'commit', '--quiet', '-m', 'first')
 
     // Never slow: whether a status was is how long git took, which load moves, and a sequence compares what git says
-    const repo = new GitRepository(root, { statusBudgetMs: Number.POSITIVE_INFINITY })
+    const repo = new GitRepository(folder, { statusBudgetMs: Number.POSITIVE_INFINITY })
     const reports: ChangedPaths[] = []
     let reported: (() => void) | undefined
     watcher.setGitRepository(repo)
@@ -186,6 +188,8 @@ export async function runSequence(
     for (const [index, step] of steps.entries()) {
       const [treeBefore, gitBefore] = [treeOf(root), gitFilesOf(gitDir)]
       await take(root, step, index)
+      // Git takes a folder away with the last file in it, and no git runs in one that is gone
+      fs.mkdirSync(folder, { recursive: true })
       const tree = differing(treeBefore, treeOf(root))
       const own = differing(gitBefore, gitFilesOf(gitDir))
       // The watches are taken as the watcher holds them now: it opens and closes them as the checkout moves
@@ -243,11 +247,11 @@ export async function runSequence(
  * The fewest of `steps` that still end on a difference: each step is left out in turn, and kept out when the
  * difference still shows without it. What a failure prints, so it can be read rather than replayed.
  */
-export async function shortestFailing(steps: readonly Step[]): Promise<Step[]> {
+export async function shortestFailing(steps: readonly Step[], options?: Parameters<typeof runSequence>[1]): Promise<Step[]> {
   let kept = [...steps]
   for (let index = kept.length - 2; index >= 0; index--) {
     const without = [...kept.slice(0, index), ...kept.slice(index + 1)]
-    const failed = await runSequence(without)
+    const failed = await runSequence(without, options)
     if (failed && failed.step === without.length - 1) kept = without
   }
   return kept

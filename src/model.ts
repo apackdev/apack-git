@@ -3,7 +3,7 @@
 import * as path from 'path'
 import * as fs from 'fs/promises'
 import { GitError } from './errors.js'
-import { fallbackTop, nameInCheckout, type LocatedDirectories } from './paths.js'
+import { topOver, nameInCheckout, type LocatedDirectories } from './paths.js'
 import { failure, type GitRunner } from './runner.js'
 import { locate } from './settings.js'
 import {
@@ -43,9 +43,9 @@ export class RepositoryModel {
   snapshot?: LoadedSnapshot
 
   /**
-   * What may have changed since `snapshot` was read: paths in the working tree that a watcher named, relative to
-   * the working directory; any file's standing and no ref (`status`), as when git's index alone changed; or anything.
-   * Nothing in it is what lets the snapshot be reused.
+   * What may have changed since `snapshot` was read: paths in the working tree that a watcher named; any file's
+   * standing and no ref (`status`), as when git's index alone changed; or anything. Nothing in it is what lets the
+   * snapshot be reused.
    */
   unread: Set<string> | 'status' | 'anything' = 'anything'
 
@@ -107,7 +107,7 @@ export class RepositoryModel {
 
   /**
    * Notes what a watcher saw change, which is what the next snapshot asked for reads: these paths in the working
-   * tree, relative to the working directory with `/` between their parts, or everything when it could not name them
+   * tree, as git names them, or everything when it could not name them
    */
   noteChanged(paths: string[] | 'index' | null): void {
     this.notedSinceCheck++
@@ -346,24 +346,19 @@ export class RepositoryModel {
     // A path inside a folder held as one row is asked about as that folder: git answers for a file in it with
     // the file, where a whole status has the folder, and the folder is still one row or it is gone
     const folders = held.entries.filter(entry => entry.record.startsWith('? ') && entry.path.endsWith('/'))
-    const folderOver = (changed: string) => folders.find(folder => fold(`${directories.prefix}${changed}/`).startsWith(fold(folder.path)))
-    // A folder above the working directory cannot be asked about from under it
-    if (noted.some(changed => (folderOver(changed)?.path.length ?? Infinity) <= directories.prefix.length)) return undefined
+    const folderOver = (changed: string) => folders.find(folder => fold(`${changed}/`).startsWith(fold(folder.path)))
     // Asked about a folder and a path inside it at once, git answers for the path and says nothing of the folder
     // being one row: only the outermost of the paths are asked about, which covers what is under them
     const outermost = (specs: string[]) => {
       const folded = [...new Set(specs)].map(spec => [spec, fold(spec)] as const)
       return folded.filter(([, one]) => !folded.some(([, other]) => other === '' ? one !== '' : one.startsWith(`${other}/`))).map(([spec]) => spec)
     }
-    let asked = outermost(await Promise.all(noted.map(async (changed) => {
-      const folder = folderOver(changed)
-      return folder ? folder.path.slice(directories.prefix.length, -1) : this.outermostRepositoryOver(changed)
-    })))
-    // Each path is taken as it is spelled: a `*` or a `[` in a name is that character, and where git ignores case
-    // it does for these too
-    const magic = `:(literal${held.ignoreCase ? ',icase' : ''})`
+    let asked = outermost(await Promise.all(noted.map(async changed => folderOver(changed)?.path.slice(0, -1) ?? this.outermostRepositoryOver(changed))))
+    // Each path is from the top, and taken as it is spelled: a `*` or a `[` in a name is that character, and where
+    // git ignores case it does for these too
+    const magic = `:(top,literal${held.ignoreCase ? ',icase' : ''})`
     const statusFor = async (specs: string[]): Promise<StatusEntry[] | undefined> => {
-      // The working directory itself is asked about as `.`
+      // The top itself is asked about as `.`
       const status = await this.runner.read(['status', '--porcelain=v2', `--untracked-files=${held.untracked}`, '-z', '--', ...specs.map(spec => magic + (spec || '.'))])
       if (!status.success || status.truncated) return undefined
       const entries = splitStatus(status.output ?? '').entries
@@ -380,15 +375,13 @@ export class RepositoryModel {
     const mayBeInAFolder = (entry: StatusEntry) => entry.record.startsWith('? ') && !heldPaths.has(fold(entry.path)) && folderOf(entry) !== ''
     if (held.untracked === 'normal' && found.some(mayBeInAFolder)) {
       const parents = [...new Set(found.filter(mayBeInAFolder).map(folderOf))]
-      // A folder above the working directory cannot be asked about from under it
-      if (parents.some(parent => !`${parent}/`.startsWith(directories.prefix))) return undefined
-      asked = outermost([...asked, ...parents.map(parent => parent.slice(directories.prefix.length))])
+      asked = outermost([...asked, ...parents])
       found = await statusFor(asked)
       if (!found || found.some(entry => entry.path.endsWith('/') && parents.includes(entry.path.slice(0, -1)))) return undefined
     }
 
     // What git answered replaces what was held of the same paths and of everything under them
-    const under = asked.map(spec => fold((directories.prefix + spec).replace(/\/$/, '')))
+    const under = asked.map(fold)
     const answered = new Set(found.map(entry => fold(entry.path)))
     const kept = held.entries.filter((entry) => {
       const folded = fold(entry.path)
@@ -404,13 +397,14 @@ export class RepositoryModel {
    * its own, or the path itself. Git does not look inside another repository — a nested one and a submodule are
    * each one entry, at the directory — so asked about a file inside one it answers nothing.
    */
-  async outermostRepositoryOver(relativePath: string): Promise<string> {
-    const parts = relativePath.split('/')
+  private async outermostRepositoryOver(name: string): Promise<string> {
+    const top = await this.checkoutTop()
+    const parts = name.split('/')
     for (let depth = 1; depth < parts.length; depth++) {
       const directory = parts.slice(0, depth).join('/')
-      if (await fs.access(path.join(this.workingDirectory, directory, '.git')).then(() => true, () => false)) return directory
+      if (await fs.access(path.join(top, directory, '.git')).then(() => true, () => false)) return directory
     }
-    return relativePath
+    return name
   }
 
   /**
@@ -432,7 +426,7 @@ export class RepositoryModel {
       value.truncated = true
     }
     // Status names its paths from the top of the checkout, which the working directory may be under
-    const top = directories?.top ?? fallbackTop(this.workingDirectory, directories)
+    const top = directories?.top ?? topOver(this.workingDirectory, directories)
     // A file's record names what it holds in HEAD and in the index, and nothing of what it holds in the working
     // tree: a second edit to a file already changed leaves the record as it was. How the file looks says that,
     // for the files a window can have a diff of open, which are the ones the snapshot lists
@@ -538,7 +532,7 @@ export class RepositoryModel {
   /** The working tree's root directory as git reported it (`--show-toplevel`), falling back lexically when absent */
   async checkoutTop(): Promise<string> {
     const directories = await this.directories()
-    return directories?.top ?? fallbackTop(this.workingDirectory, directories)
+    return directories?.top ?? topOver(this.workingDirectory, directories)
   }
 
   /** A file as git names it, from the top of the checkout (`nameInCheckout`); nothing for one outside the checkout */

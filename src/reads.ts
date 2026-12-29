@@ -247,14 +247,16 @@ export class GitReads {
     return { files: files.slice(0, UNTRACKED_LISTED_LIMIT), truncated: result.truncated === true || files.length > UNTRACKED_LISTED_LIMIT }
   }
 
-  /**
-   * The directories git ignores under the working directory, relative to it: what a watcher of the working
-   * tree need not report from.
-   */
+  /** The directories git ignores, named from the top of the checkout: what a watcher of the working tree need not report from */
   async listIgnoredDirectories(): Promise<string[]> {
-    const result = await this.runner.read(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'])
+    const top = await this.model.checkoutTop()
+    const result = await this.runner.read(['-C', top, 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'])
     if (!result.success || !result.output) return []
-    return result.output.split('\0').filter(entry => entry.endsWith('/')).map(entry => entry.slice(0, -1))
+    const entries = result.output.split('\0')
+    // A folder that holds nothing but ignored files is listed too, with what is in it. It is not ignored itself: a file
+    // made in it is one of the checkout's
+    const holding = new Set(entries.map(entry => path.posix.dirname(entry)))
+    return entries.filter(entry => entry.endsWith('/')).map(entry => entry.slice(0, -1)).filter(folder => !holding.has(folder))
   }
 
   /** Whether a file, by its whole path, is binary. `name` is how git names it, for one in the checkout: its attributes may say */

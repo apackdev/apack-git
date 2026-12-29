@@ -139,8 +139,8 @@ export class GitRepository {
 
   /**
    * Notes what a watcher saw change, which is what the next snapshot asked for reads: these paths in the working
-   * tree, relative to the working directory with `/` between their parts; `'index'` when git's index changed and no
-   * ref did, which reads the whole status and keeps the refs; or everything when it could not say
+   * tree, as git names them, from the top of the checkout; `'index'` when git's index changed and no ref did, which
+   * reads the whole status and keeps the refs; or everything when it could not say
    */
   noteChanged(paths: string[] | 'index' | null): void {
     this.reads.forget()
@@ -208,10 +208,7 @@ export class GitRepository {
     return this.reads.listUntracked(directory)
   }
 
-  /**
-   * The directories git ignores under the working directory, relative to it: what a watcher of the working
-   * tree need not report from.
-   */
+  /** The directories git ignores, named from the top of the checkout: what a watcher of the working tree need not report from */
   listIgnoredDirectories(): Promise<string[]> {
     return this.reads.listIgnoredDirectories()
   }

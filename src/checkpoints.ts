@@ -17,7 +17,7 @@ import * as fs from 'fs/promises'
 import { rowSpec } from './arguments.js'
 import { GitError } from './errors.js'
 import type { RepositoryModel } from './model.js'
-import { fallbackTop, resolveInsideTop } from './paths.js'
+import { topOver, resolveInsideTop } from './paths.js'
 import { failure, type GitRunner } from './runner.js'
 import type { Checkpoint, CheckpointChange } from './types.js'
 
@@ -90,7 +90,7 @@ export class CheckpointStore {
       // Spelled with `/`, which git reads on every platform
       await fs.writeFile(path.join(store, 'objects', 'info', 'alternates'), `${objects.replaceAll('\\', '/')}\n`)
       return {
-        top: directories.top ?? fallbackTop(this.runner.workingDirectory, directories),
+        top: directories.top ?? topOver(this.runner.workingDirectory, directories),
         gitDir: directories.gitDir,
         store,
         objects,

@@ -9,11 +9,12 @@ import { runSequence, shortestFailing, stepsOf } from './_support/sequences.js'
 const SEEDS = [1, 7, 42, 20261112]
 const STEPS = 30
 
-it.each(SEEDS)('holds what a whole status says after every step of sequence %i', async (seed) => {
+// Each over a checkout of its own, and waiting for the most part
+it.concurrent.each(['', 'src'].flatMap(at => SEEDS.map(seed => ({ seed, at }))))('holds what a whole status says after every step of sequence $seed, opened at $at', async ({ seed, at }) => {
   const steps = stepsOf(seed, STEPS)
-  const failed = await runSequence(steps)
+  const failed = await runSequence(steps, { at })
   if (failed) {
-    const shortest = await shortestFailing(steps.slice(0, failed.step + 1))
+    const shortest = await shortestFailing(steps.slice(0, failed.step + 1), { at })
     expect.fail(`seed ${seed}: differs after step ${failed.step}; the fewest steps that still show it: ${JSON.stringify(shortest.map(step => step.kind))}\n`
       + `held: ${JSON.stringify(failed.held.files)}\nwhole status: ${JSON.stringify(failed.truth.files)}`)
   }

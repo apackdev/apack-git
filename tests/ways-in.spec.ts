@@ -180,18 +180,20 @@ describe.each(WAYS)('a checkout opened $way', ({ open, at, isThere = true }) => 
     expect(fs.readFileSync(path.join(top, FILE), 'utf8')).toBe(NOW);
   });
 
-  case_('is watched: a file and a branch that another program changes are news', async () => {
+  case_('is watched, all of it: a file and a branch that another program changes are news', async () => {
     const { top, write, folder, repo } = await opened();
     const watcher = new GitWatcherService(folder);
     cleanups.push(() => watcher.stopWatching());
     let checking: Promise<unknown> = Promise.resolve();
-    const news = { diffs: false, refs: false };
+    const named = new Set<string>();
+    const news = { files: new Set<string>(), refs: false };
     cleanups.push(() => checking);
     watcher.setGitRepository(repo);
     watcher.setChangeCallback((paths) => {
+      if (Array.isArray(paths)) for (const file of paths) named.add(file);
       repo.noteChanged(paths);
       checking = checking.then(() => repo.refreshSnapshot('noted')).then((changed) => {
-        news.diffs ||= changed.diffs && changed.files !== undefined && changed.files.includes(FILE);
+        for (const file of changed.files ?? []) news.files.add(file);
         news.refs ||= changed.refs;
       });
     });
@@ -199,10 +201,28 @@ describe.each(WAYS)('a checkout opened $way', ({ open, at, isThere = true }) => 
     await repo.refreshSnapshot();
     expect(repo.hasWatchFailed).toBe(false);
 
-    write(FILE, 'b written by another program\n');
-    await settles(() => { expect(news.diffs).toBe(true); });
+    // Beside the folder that was opened as well as in it, since the status says what changed in both
+    for (const file of [FILE, 'a.txt']) {
+      let times = 0;
+      await settles(() => {
+        // Again until then: what is written before the platform delivers has no event
+        write(file, `written by another program, ${++times}\n`);
+        expect([...named]).toContain(file);
+      });
+      await settles(() => { expect([...news.files]).toContain(file); });
+    }
     await git(top, 'branch', 'made-elsewhere');
     await settles(() => { expect(news.refs).toBe(true); });
+  });
+
+  case_('says which folders git ignores, which its watch leaves out', async () => {
+    const { write, top, repo } = await opened();
+    write('.gitignore', 'out\n');
+    for (const folder of ['out', 'src/out']) {
+      fs.mkdirSync(path.join(top, folder));
+      write(`${folder}/made.js`, 'made\n');
+    }
+    expect(await repo.listIgnoredDirectories()).toEqual(['out', 'src/out']);
   });
 
   case_('is asked about before it runs anything, and again once a file its settings include names a program', async () => {

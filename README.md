@@ -75,7 +75,7 @@ before 2.38.
   methods.
 - **A checkout is one, however it was opened.** A file is named as git names it, from the top of the checkout, whichever
   folder of it a host opened and whatever link led there. What reads one file also takes the file's whole path on
-  disk, which is how an editor knows it.
+  disk, which is how an editor knows it. All of the checkout is watched, since a status says what changed in all of it.
 - **Codes, not prose.** A failure carries a code (`GitErrorCode`) read from what git printed, in one place. A
   host writes the sentence. Where git names what a failure is about, the error carries that too, as an optional
   fact: the files a checkout, a merge or a pull would overwrite (`LocalChangesError.files`), and which of a hosting

@@ -350,6 +350,15 @@ it('lists the directories git ignores, and no ignored file', async () => {
   expect(await repo.listIgnoredDirectories()).toEqual(['out']);
 });
 
+// Git lists such a folder beside those it ignores, and a watcher that left it out would miss the first file made in it
+it('does not take a folder for ignored whose files all are', async () => {
+  const { root, repo } = await repository();
+  write(root, '.gitignore', 'out/\n*.log\n');
+  write(root, 'logs/deep/today.log', '');
+  write(root, 'made/new/out/bundle.js', '');
+  expect(await repo.listIgnoredDirectories()).toEqual(['made/new/out']);
+});
+
 it('says only the refs changed when a fetch moves a remote branch this one does not follow', async () => {
   const { root, repo } = await repository();
   const remote = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'apack-snapshot-remote-')));
