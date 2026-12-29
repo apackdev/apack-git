@@ -9,6 +9,22 @@ import type { LocatedDirectories } from './paths.js'
 /** Runs one git that reads and runs nothing: `rev-parse` for where the repository is, `config --list` for what it says */
 export type ReadGit = (args: string[]) => Promise<{ success: boolean; output?: string; error?: string }>
 
+/**
+ * Where git says the repository is that `ask` runs it in; nothing where there is none. Each by its whole, real path:
+ * git names them from the folder it runs in otherwise, and a path like `../.git` leads somewhere else from the link a
+ * folder was opened through.
+ */
+export async function locate(ask: ReadGit): Promise<LocatedDirectories | undefined> {
+  const where = ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-prefix']
+  let result = await ask([...where, '--show-toplevel'])
+  // In a bare repository `--show-toplevel` refuses; ask again without it
+  if (!result.success && /must be run in a work tree/i.test(result.error ?? '')) result = await ask(where)
+  const [gitDir, commonDir, prefix, top] = (result.success ? result.output ?? '' : '').split('\n').map(line => line.trim())
+  if (!gitDir || !commonDir) return undefined
+  // Spelled as this platform does: git writes `/` on every one
+  return { gitDir: path.resolve(gitDir), commonDir: path.resolve(commonDir), prefix: prefix ?? '', ...(top && { top: path.resolve(top) }) }
+}
+
 /** One setting as `git config --list --show-scope --show-origin` printed it */
 export interface Setting {
   scope: string
@@ -41,6 +57,12 @@ export function settingsOf(output: string): Setting[] {
   }
   return settings
 }
+
+/**
+ * The file a setting's `origin` names. The repository's own are named from the top of the checkout, whichever folder of
+ * it git was asked in; `top` is the repository's folder where it has no checkout
+ */
+export const settingsFile = (origin: string, top: string): string => path.resolve(top, origin.replace(/^file:/, ''))
 
 /** A reading of these settings, with the value git uses for each key: the last one listed */
 function readingOf(settings: Setting[], unreadable: string | undefined, directories: LocatedDirectories | undefined): SettingsReading {
@@ -94,21 +116,7 @@ export class HeldSettings {
 
   /** Where the repository's git state lives, asked of git until it is found and then held */
   private async located(): Promise<LocatedDirectories | undefined> {
-    if (this.directories) return this.directories
-    let result = await this.readGit(['rev-parse', '--git-dir', '--git-common-dir', '--show-prefix', '--show-toplevel'])
-    // In a bare repository `--show-toplevel` refuses; ask again without it
-    if (!result.success && /must be run in a work tree/i.test(result.error ?? '')) {
-      result = await this.readGit(['rev-parse', '--git-dir', '--git-common-dir', '--show-prefix'])
-    }
-    const [gitDir, commonDir, prefix, top] = (result.success ? result.output ?? '' : '').split('\n').map(line => line.trim())
-    if (gitDir && commonDir) {
-      this.directories = {
-        gitDir: path.resolve(this.workingDirectory, gitDir),
-        commonDir: path.resolve(this.workingDirectory, commonDir),
-        prefix: prefix ?? '',
-        ...(top && { top: path.resolve(this.workingDirectory, top) }),
-      }
-    }
+    this.directories ??= await locate(this.readGit)
     return this.directories
   }
 
@@ -116,8 +124,7 @@ export class HeldSettings {
   private filesOf(settings: Setting[]): string[] {
     const env = this.environment()
     const home = env.HOME ?? env.USERPROFILE ?? os.homedir()
-    const fileOf = (origin: string) => path.resolve(this.workingDirectory, origin.replace(/^file:/, ''))
-    const origins = settings.filter(setting => setting.origin.startsWith('file:')).map(setting => fileOf(setting.origin))
+    const origins = settings.filter(setting => setting.origin.startsWith('file:')).map(setting => settingsFile(setting.origin, this.directories?.top ?? this.workingDirectory))
     // The repository's own files, whether or not they set anything: its configuration, and a worktree's beside its
     // own git directory
     const own = this.directories ? [path.join(this.directories.commonDir, 'config'), path.join(this.directories.gitDir, 'config.worktree')] : []

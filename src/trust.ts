@@ -12,7 +12,7 @@ import * as path from 'path'
 import * as fs from 'fs/promises'
 import { GitError } from './errors.js'
 import { relativeWithin } from './paths.js'
-import type { HeldSettings, ReadGit, SettingsReading } from './settings.js'
+import { settingsFile, type HeldSettings, type ReadGit, type SettingsReading } from './settings.js'
 
 /** One thing a repository would have git run, or a setting not known to run nothing */
 export type TrustAsk =
@@ -329,7 +329,6 @@ export class TrustGate {
   /** What the repository and its submodules would have git run */
   private async asksOf(reading: SettingsReading, where: Location, submoduleAsks: TrustAsk[]): Promise<TrustAsk[]> {
     const own = reading.settings.filter(setting => setting.scope === 'local' || setting.scope === 'worktree')
-    const fileOf = (origin: string) => path.resolve(this.workingDirectory, origin.replace(/^file:/, ''))
     const realWorkingDir = await fs.realpath(this.workingDirectory).catch(() => path.resolve(this.workingDirectory))
     const asks: TrustAsk[] = []
     for (const setting of own) {
@@ -348,7 +347,7 @@ export class TrustGate {
           }
         }
       }
-      asks.push({ kind: 'setting', key: setting.key, value: setting.value, file: fileOf(setting.origin) })
+      asks.push({ kind: 'setting', key: setting.key, value: setting.value, file: settingsFile(setting.origin, where.top ?? this.workingDirectory) })
     }
     // What it says could not be read, so what it names is not known: it asks, rather than passing for a
     // repository that names nothing

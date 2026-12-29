@@ -2,8 +2,10 @@
 // of the repository differ from the last time it was checked.
 import * as path from 'path'
 import * as fs from 'fs/promises'
-import { fallbackTop, type LocatedDirectories } from './paths.js'
+import { GitError } from './errors.js'
+import { fallbackTop, nameInCheckout, type LocatedDirectories } from './paths.js'
 import { failure, type GitRunner } from './runner.js'
+import { locate } from './settings.js'
 import {
   NOTED_PATHS_LIMIT, STATUS_LIMIT, WHOLE_TREE_FILES, differingFiles, inStatusOrder, nameOfCommit, partsAll, pathFolding, snapshotOf, splitStatus,
   type LoadedSnapshot, type SnapshotIdentity, type StatusEntry,
@@ -539,24 +541,26 @@ export class RepositoryModel {
     return directories?.top ?? fallbackTop(this.workingDirectory, directories)
   }
 
+  /** A file as git names it, from the top of the checkout (`nameInCheckout`); nothing for one outside the checkout */
+  async nameIfInside(file: string): Promise<string | undefined> {
+    const directories = await this.directories()
+    return nameInCheckout({ folder: this.workingDirectory, prefix: directories?.prefix ?? '', top: await this.checkoutTop() }, file)
+  }
+
+  /** The same, refused for a file outside the checkout and for what names none */
+  async nameOf(file: string): Promise<string> {
+    if (!file || file.includes('\0')) throw new GitError(`Invalid path: ${JSON.stringify(file)}`)
+    const name = await this.nameIfInside(file)
+    if (name === undefined) throw new GitError(`Path escapes repository: ${file}`)
+    return name
+  }
+
   /**
    * Where this checkout's git state lives: its own git directory (index, HEAD) and the common one holding refs.
    * The two differ in a linked worktree. Null when the working directory is in no repository.
    */
   async resolveGitDirectories(): Promise<GitDirectories | null> {
-    let result = await this.runner.read(['rev-parse', '--git-dir', '--git-common-dir', '--show-prefix', '--show-toplevel'])
-    if (!result.success && /must be run in a work tree/i.test(result.error ?? '')) {
-      result = await this.runner.read(['rev-parse', '--git-dir', '--git-common-dir', '--show-prefix'])
-    }
-    const [gitDir, commonDir, prefix, top] = (result.success ? result.output ?? '' : '').split('\n').map(line => line.trim())
-    this.gitDirectories = gitDir && commonDir
-      ? {
-        gitDir: path.resolve(this.workingDirectory, gitDir),
-        commonDir: path.resolve(this.workingDirectory, commonDir),
-        prefix: prefix ?? '',
-        ...(top && { top: path.resolve(this.workingDirectory, top) }),
-      }
-      : undefined
+    this.gitDirectories = await locate(args => this.runner.read(args))
     return this.gitDirectories ? { gitDir: this.gitDirectories.gitDir, commonDir: this.gitDirectories.commonDir, prefix: this.gitDirectories.prefix } : null
   }
 }

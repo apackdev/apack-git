@@ -33,13 +33,18 @@ async function gitHere(directory: string): Promise<'own' | 'submodule' | 'worktr
 export async function repositoriesUnder(folder: string): Promise<{ repositories: FoundRepository[]; truncated: boolean }> {
   const root = path.resolve(folder)
   const found: FoundRepository[] = []
-  // The folder's own, or the repository it is inside
+  // The folder's own, or the repository it is inside: from where it really is, which a link to it says nothing of
+  const real = await fs.realpath(root).catch(() => root)
   let enclosing: string | undefined
-  for (let at = root; ; at = path.dirname(at)) {
-    if (await gitHere(at)) { enclosing = at; break }
+  for (let at = real, named = root; ; at = path.dirname(at), named = path.dirname(named)) {
+    if (await gitHere(at)) {
+      // By the path the folder was given by, where going up from it leads there too
+      enclosing = await fs.realpath(named).catch(() => undefined) === at ? named : at
+      found.push({ path: enclosing, relative: path.relative(real, at), kind: 'top' })
+      break
+    }
     if (path.dirname(at) === at) break
   }
-  if (enclosing) found.push({ path: enclosing, relative: path.relative(root, enclosing), kind: 'top' })
   let looked = 0
   let truncated = false
   const walk = async (directory: string, depth: number): Promise<void> => {

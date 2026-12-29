@@ -6,7 +6,7 @@ import { recordsOf, refArgument, rowSpec } from './arguments.js'
 import { hunksOf, type CutHunk } from './hunks.js'
 import type { RepositoryModel } from './model.js'
 import { GitObjectReader } from './objects.js'
-import { normalizeReadPath, relativeWithin, resolveInsideTop, stageZeroSpec } from './paths.js'
+import { relativeWithin, resolveInsideTop, stageZeroSpec } from './paths.js'
 import { failure, mayFetch, type GitRunner } from './runner.js'
 import { GitUnusableError } from './git-check.js'
 import { GitError, ownershipRefusal } from './errors.js'
@@ -201,16 +201,6 @@ export class GitReads {
     this.model.markSnapshotStale()
   }
 
-  async isDirectory(filePath: string): Promise<boolean> {
-    try {
-      const fullPath = path.join(this.workingDirectory, filePath)
-      const stats = await fs.stat(fullPath)
-      return stats.isDirectory()
-    } catch {
-      return false
-    }
-  }
-
   // Invalidate specific cache entries when files change
   invalidateCache(paths?: string[]): void {
     if (!paths || paths.length === 0) {
@@ -267,40 +257,28 @@ export class GitReads {
     return result.output.split('\0').filter(entry => entry.endsWith('/')).map(entry => entry.slice(0, -1))
   }
 
-  async isBinaryFile(filePath: string, { external = false }: { external?: boolean } = {}): Promise<boolean> {
+  /** Whether a file, by its whole path, is binary. `name` is how git names it, for one in the checkout: its attributes may say */
+  private async isBinaryFile(filePath: string, name?: string): Promise<boolean> {
     // Check cache first
     const cacheKey = `binary:${filePath}`
     const cached = this.getCached<boolean>(cacheKey)
     if (cached !== null) return cached
 
     // Only consult git attributes for in-repo files when an attributes file actually exists (repo, subdir, gitdir or config)
-    if (!external) {
+    if (name !== undefined) {
       const directories = await this.model.directories()
-      const top = directories?.top ?? this.workingDirectory
+      const top = await this.model.checkoutTop()
       const settings = await this.runner.settings.read()
       const configuredAttrs = settings.value('core.attributesfile')?.trim()
-      const absFile = path.resolve(this.workingDirectory, filePath)
-      const relToTop = relativeWithin(top, absFile)
       const candidateFiles: string[] = []
       if (directories?.gitDir) candidateFiles.push(path.join(directories.gitDir, 'info', 'attributes'))
       if (configuredAttrs) candidateFiles.push(configuredAttrs)
-      if (relToTop !== undefined) {
-        let dir = path.dirname(absFile)
-        const resolvedTop = path.resolve(top)
-        for (;;) {
-          candidateFiles.push(path.join(dir, '.gitattributes'))
-          if (dir === resolvedTop) break
-          const parent = path.dirname(dir)
-          if (parent === dir) break
-          dir = parent
-        }
-      } else {
-        candidateFiles.push(path.join(top, '.gitattributes'))
-      }
+      // One in each folder over it, up to the top
+      const folders = name.split('/').slice(0, -1)
+      for (let depth = 0; depth <= folders.length; depth++) candidateFiles.push(path.join(top, ...folders.slice(0, depth), '.gitattributes'))
       const hasAttrs = (await Promise.all(candidateFiles.map(file => fs.access(file).then(() => true, () => false)))).some(Boolean)
       if (hasAttrs) {
-        const attrPath = relToTop !== undefined ? relToTop.split(path.sep).join('/') : filePath
-        const gitResult = await this.runner.read(['-C', top, 'check-attr', 'diff', '--', attrPath])
+        const gitResult = await this.runner.read(['-C', top, 'check-attr', 'diff', '--', name])
         if (gitResult.success && gitResult.output) {
           // `binary` and `-diff` in gitattributes both report `: diff: unset` from `git check-attr`
           if (gitResult.output.includes(': diff: unset') || gitResult.output.includes(': diff: binary') || gitResult.output.includes(': diff: -diff')) {
@@ -398,13 +376,11 @@ export class GitReads {
     const untracked: string[] = []
     const external: string[] = []
     for (const given of unique) {
-      // A path is given as git names it, or absolute; an absolute one inside the repository is named as git does
-      const relative = path.isAbsolute(given) ? path.relative(this.workingDirectory, given) : given
-      if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      const p = await this.model.nameIfInside(given)
+      if (p === undefined) {
         external.push(given)
         continue
       }
-      const p = relative.split(path.sep).join('/')
       // A file inside a folder listed as one row is untracked too, though it has no row of its own
       if (untrackedRows.some(row => row.path === p || (row.isDirectory && p.startsWith(row.path)))) {
         untracked.push(p)
@@ -417,7 +393,7 @@ export class GitReads {
 
     // Single git command for all tracked files
     if (tracked.length > 0) {
-      const args = ['diff', 'HEAD', '--binary', '-M', '--', ...tracked]
+      const args = ['diff', 'HEAD', '--binary', '-M', '--', ...tracked.map(rowSpec)]
       const result = await this.runner.read(args)
       if (!result.success) {
         throw failure(result, 'Failed to get diff')
@@ -440,11 +416,11 @@ export class GitReads {
   }
 
   /** Build a synthetic diff for an untracked file (new file / directory / binary). */
-  async buildSyntheticDiff(filePath: string): Promise<string> {
-    const fullPath = path.join(this.workingDirectory, filePath)
+  private async buildSyntheticDiff(filePath: string): Promise<string> {
+    const fullPath = path.join(await this.model.checkoutTop(), filePath)
 
     // Directory
-    if (await this.isDirectory(filePath)) {
+    if (await fs.stat(fullPath).then(stats => stats.isDirectory(), () => false)) {
       return (
         `diff --git a/${filePath} b/${filePath}\n` +
         `new directory\n` +
@@ -453,7 +429,7 @@ export class GitReads {
     }
 
     // Binary
-    if (await this.isBinaryFile(fullPath)) {
+    if (await this.isBinaryFile(fullPath, filePath)) {
       return (
         `diff --git a/${filePath} b/${filePath}\n` +
         `new file mode 100644\n` +
@@ -471,7 +447,7 @@ export class GitReads {
   }
 
   /** Build a synthetic diff for a file outside the repository. */
-  async buildSyntheticDiffAbsolute(absPath: string): Promise<string> {
+  private async buildSyntheticDiffAbsolute(absPath: string): Promise<string> {
     try {
       const stat = await fs.stat(absPath)
       if (stat.isDirectory()) {
@@ -485,7 +461,7 @@ export class GitReads {
       return ''
     }
 
-    if (await this.isBinaryFile(absPath, { external: true })) {
+    if (await this.isBinaryFile(absPath)) {
       return (
         `diff --git a/${absPath} b/${absPath}\n` +
         `new file mode 100644\n` +
@@ -501,25 +477,11 @@ export class GitReads {
     }
   }
 
-  /** Resolves a working-tree read path within `workingDirectory` (zero git spawns) or the enclosing checkout root */
-  private async resolveWorkingReadPath(filePath: string): Promise<string> {
-    if (!filePath || filePath.includes('\0')) throw new GitError(`Invalid path: ${JSON.stringify(filePath)}`)
-    const candidate = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(this.workingDirectory, filePath)
-    if (relativeWithin(this.workingDirectory, candidate) !== undefined) {
-      try {
-        return await resolveInsideTop(this.workingDirectory, filePath, { followTargetSymlink: true })
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error
-      }
-    }
-    const top = await this.model.checkoutTop()
-    return resolveInsideTop(top, filePath, { base: this.workingDirectory, followTargetSymlink: true })
-  }
-
   async readFileContent(filePath: string, version: 'HEAD' | 'working' | 'index' = 'working'): Promise<string> {
+    const name = await this.model.nameOf(filePath)
     if (version === 'working') {
       // Working-tree reads don't touch the git index — no queue needed
-      const fullPath = await this.resolveWorkingReadPath(filePath)
+      const fullPath = await resolveInsideTop(await this.model.checkoutTop(), name, { followTargetSymlink: true })
       try {
         const stats = await fs.stat(fullPath)
         if (stats.isDirectory()) return ''
@@ -528,10 +490,8 @@ export class GitReads {
         throw new Error(`Failed to read file: ${error}`)
       }
     } else {
-      const top = await this.model.checkoutTop()
-      const { relativeToTop } = normalizeReadPath(filePath, this.workingDirectory, top)
-      if (version === 'HEAD') return (await this.fileInCommit(`HEAD:${relativeToTop}`))?.toString('utf8') ?? ''
-      const result = await this.runner.read(['show', stageZeroSpec(relativeToTop)])
+      if (version === 'HEAD') return (await this.fileInCommit(`HEAD:${name}`))?.toString('utf8') ?? ''
+      const result = await this.runner.read(['show', stageZeroSpec(name)])
       if (!result.success) {
         return ''
       }
@@ -891,18 +851,17 @@ export class GitReads {
    * there is no such file, or it could not be read.
    */
   async readFileBytes(filePath: string, version: 'HEAD' | 'working' | 'index' = 'working'): Promise<Buffer | undefined> {
+    const name = await this.model.nameOf(filePath)
     if (version === 'working') {
-      const fullPath = await this.resolveWorkingReadPath(filePath)
+      const fullPath = await resolveInsideTop(await this.model.checkoutTop(), name, { followTargetSymlink: true })
       try {
         return await fs.readFile(fullPath)
       } catch {
         return undefined
       }
     }
-    const top = await this.model.checkoutTop()
-    const { relativeToTop } = normalizeReadPath(filePath, this.workingDirectory, top)
     try {
-      return version === 'HEAD' ? await this.fileInCommit(`HEAD:${relativeToTop}`) : await this.runner.readBinary(['show', stageZeroSpec(relativeToTop)])
+      return version === 'HEAD' ? await this.fileInCommit(`HEAD:${name}`) : await this.runner.readBinary(['show', stageZeroSpec(name)])
     } catch (error) {
       if (error instanceof GitError) throw error
       return undefined
@@ -911,9 +870,7 @@ export class GitReads {
 
   /** A file's bytes as a branch has it, or nothing when the branch has no such file */
   async readFileBytesFromBranch(filePath: string, branch: string): Promise<Buffer | undefined> {
-    // A path with a colon in it, or one that starts like an option, is named from the top of the tree
-    const special = filePath.includes(':') || filePath.startsWith('-')
-    return this.fileInCommit(`${refArgument(branch, 'branch')}:${special ? './' : ''}${filePath}`)
+    return this.fileInCommit(`${refArgument(branch, 'branch')}:${filePath}`)
   }
 
   /**
