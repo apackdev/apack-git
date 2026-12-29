@@ -3,6 +3,7 @@ import * as fs from 'fs/promises'
 import type { GitRepository } from './repository.js'
 import { subscribeToDirectory, type DirectorySubscription, type SubscribeToDirectory, type WatchedChange } from './directory-watch.js'
 import { followFile, type FileFollower, type FollowFile } from './file-watch.js'
+import { topOver } from './paths.js'
 import { scheduleAfter, systemClock, type RepositoryClock, type RepositoryLog } from './ties.js'
 
 /** How long the repository must go quiet before its change is reported */
@@ -41,9 +42,9 @@ const FLOOD_QUIET_MS = 500
 const STARTUP_CATCH_UP_MS = 2000
 
 /**
- * What a report says changed: paths in the working tree, relative to the working directory with `/` between
- * their parts, when nothing else changed and they are few enough to name; `'index'` when git's index changed and no
- * ref did, so any file's standing may have and no ref has; `null` when anything may have.
+ * What a report says changed: paths in the working tree, as git names them, when nothing else changed and they are few
+ * enough to name; `'index'` when git's index changed and no ref did, so any file's standing may have and no ref has;
+ * `null` when anything may have.
  */
 export type ChangedPaths = string[] | 'index' | null
 
@@ -199,9 +200,10 @@ export class GitWatcherService {
     if (directories) {
       // One directory can be named two ways, and git names its own both ways: by its real path they compare
       const real = (directory: string) => fs.realpath(directory).catch(() => directory)
-      const [tree, gitDir, commonDir] = await Promise.all([real(this.workingDirectory), real(directories.gitDir), real(directories.commonDir)])
+      const [opened, gitDir, commonDir] = await Promise.all([real(this.workingDirectory), real(directories.gitDir), real(directories.commonDir)])
       const shared = gitDir === commonDir
-      wanted.set('tree', { directory: tree, ignore: ['.git', ...ignored.slice(0, MAX_IGNORED_DIRECTORIES)], relevant: () => true })
+      // All of the checkout, whichever folder of it is open: a status says what changed in all of it
+      wanted.set('tree', { directory: topOver(opened, directories), ignore: ['.git', ...ignored.slice(0, MAX_IGNORED_DIRECTORIES)], relevant: () => true })
       wanted.set('git', {
         directory: gitDir,
         ignore: GIT_DIR_IGNORED,

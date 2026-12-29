@@ -3,7 +3,7 @@
 // what changed, so each case here holds the repository to it: after a change, what it holds from reading the
 // named paths must be what a repository that has read nothing gets from a whole status. And since reading
 // everything would pass that every time, each case also says which of the two was asked of git.
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -183,8 +183,9 @@ const cases: Record<string, Case> = {
   'a change the watcher could not name': { change: root => write(root, 'kept.txt', 'two\n'), noted: null, read: 'everything' },
 };
 
-it.each(Object.entries(cases))('holds what a whole status says after %s', async (_name, { before, change, noted, read }) => {
-  const { root, repo } = await watched(before);
+// Opened at a folder as well: git and the watcher name a path from the top of the checkout, whichever folder of it was opened
+describe.each(['', 'docs'])('opened at %j', (opened) => it.each(Object.entries(cases))('holds what a whole status says after %s', async (_name, { before, change, noted, read }) => {
+  const { root, repo } = await watched(before, opened);
   const asked = statusesAsked(repo);
 
   await change(root);
@@ -193,7 +194,7 @@ it.each(Object.entries(cases))('holds what a whole status says after %s', async 
 
   expect(await repo.readSnapshot()).toEqual(await truth(repo));
   expect(asked()).toEqual([read].flat());
-});
+}));
 
 // The file system takes two spellings of a name for one file where it ignores case or composes letters, and so
 // does git there. A watcher reports the spelling a file was written under, which need not be the one git holds
@@ -219,20 +220,19 @@ it.runIf(foldsNames).each([
   expect(asked()).toEqual(['the paths', 'the paths']);
 });
 
-// Git names a path from the top of the checkout, and a watcher from the directory it watches
-it('reads the paths named under a working directory that is not the top of the checkout', async () => {
+it('reads the paths named in the folder that was opened', async () => {
   const { root, repo } = await watched(root => write(root, 'src/deep/b.ts', 'bb\n'), 'src');
   const asked = statusesAsked(repo);
 
   // One file is put back as it was committed, so git lists it no longer, and one is made
   write(root, 'src/deep/b.ts', 'b\n');
   write(root, 'src/new.ts', '');
-  repo.noteChanged(['deep/b.ts', 'new.ts']);
+  repo.noteChanged(['src/deep/b.ts', 'src/new.ts']);
   const changed = await repo.refreshSnapshot('noted');
 
   expect(changed.files).toEqual(['src/new.ts', 'src/deep/b.ts']);
   expect(await repo.readSnapshot()).toEqual(await truth(repo));
-  // The new file's folder is asked about as well, which here is the working directory itself
+  // The new file's folder is asked about as well, which here is the one that was opened
   expect(asked()).toEqual(['the paths', 'the paths']);
 });
 

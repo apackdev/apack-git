@@ -107,6 +107,24 @@ it('reports a change to the working tree, the index or a ref and one it cannot p
   }
 });
 
+// A status says what changed in all of the checkout, so all of it is watched, and named as git names it
+it('watches the whole checkout whichever folder of it was opened, but for what git ignores', async () => {
+  const repo = directory('apack-watch-folder-');
+  await git(repo, 'init', '--quiet');
+  for (const folder of ['src/out', 'out']) fs.mkdirSync(path.join(repo, folder), { recursive: true });
+  for (const file of ['src/out/made.js', 'out/made.js']) fs.writeFileSync(path.join(repo, file), '');
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'out\n');
+  const { watcher, changed, platform } = watcherOf(path.join(repo, 'src'));
+  await start(watcher);
+  expect(platform.open().map(watch => watch.directory).toSorted()).toEqual([repo, path.join(repo, '.git')]);
+  expect(platform.of(repo)!.ignore.toSorted()).toEqual(['.git', 'out', 'src/out']);
+
+  vi.useFakeTimers();
+  platform.of(repo)!.events('beside.ts', path.join('src', 'file.ts'));
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(changed.mock.calls).toEqual([[['beside.ts', 'src/file.ts']]]);
+});
+
 // A file in the working tree changes its own standing, so it can be read on its own. The index, HEAD and a ref
 // each change every file's, and so may a change nobody could place
 it('names the files that changed in the working tree, and none once anything else changed with them', async () => {

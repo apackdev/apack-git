@@ -5,7 +5,8 @@
 // page walks from those same commits, so a ref that moves between pages neither repeats a commit nor drops one: the
 // history a set of pages draws is the one that was there when the first was asked for. The cursor carries those
 // commits and how many were read, and is the caller's to hand back as it was given.
-import { recordsOf, refArgument } from './arguments.js'
+import { recordsOf, refArgument, rowSpec } from './arguments.js'
+import type { RepositoryModel } from './model.js'
 import { failure, type GitRunner } from './runner.js'
 import type { HistoryCommit, HistoryPage } from './types.js'
 
@@ -18,7 +19,7 @@ interface Cursor { tips: string[]; read: number; path?: string }
 const FIELDS = ['%H', '%P', '%an', '%ae', '%aI', '%s', '%D']
 
 export class History {
-  constructor(private readonly runner: GitRunner) {}
+  constructor(private readonly runner: GitRunner, private readonly model: RepositoryModel) {}
 
   /**
    * A page of one file's history from `tip`, where it is named `path`, followed across its renames. The next page
@@ -27,7 +28,7 @@ export class History {
    */
   private async filePage(tip: string, path: string, limit: number, signal: AbortSignal | undefined): Promise<HistoryPage> {
     const result = await this.runner.read([
-      'log', '-z', '--follow', '--name-status', `--format=%x1e${FIELDS.join('%x00')}%x00`, `-n${limit + 1}`, tip, '--', path,
+      'log', '-z', '--follow', '--name-status', '--no-relative', `--format=%x1e${FIELDS.join('%x00')}%x00`, `-n${limit + 1}`, tip, '--', rowSpec(path),
     ], { signal })
     if (!result.success) throw failure(result, `Failed to read the history of ${path}`)
     // Each commit is its fields, then what it did to the file: `M`, `A` or `D` and the name, or `R…`/`C…` and both
@@ -65,7 +66,9 @@ export class History {
     if (!Number.isInteger(limit) || limit < 1) throw new Error(`Invalid history limit: ${JSON.stringify(limit)}`)
     // `HEAD` before the first commit names none, and that history is empty; a ref asked for by name must name one
     if (!cursor && !refs?.length && !(await this.runner.read(['rev-parse', '--verify', '--quiet', 'HEAD'])).success) return { commits: [] }
-    const from: Cursor = cursor ? decode(cursor) : { tips: await this.tipsOf(refs?.length ? refs : ['HEAD']), read: 0, path }
+    const from: Cursor = cursor
+      ? decode(cursor)
+      : { tips: await this.tipsOf(refs?.length ? refs : ['HEAD']), read: 0, ...(path !== undefined && { path: await this.model.nameOf(path) }) }
     if (from.path !== undefined) return this.filePage(from.tips[0]!, from.path, limit, signal)
     const args = ['log', '-z', '--topo-order', `--format=${FIELDS.join('%x00')}`, `--skip=${from.read}`, `-n${limit + 1}`, ...from.tips, '--']
     const result = await this.runner.read(args, { signal })

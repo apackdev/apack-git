@@ -80,7 +80,7 @@ export class GitRepository {
     this.refs = new Refs(this.runner)
     this.writes = new GitWrites(this.runner, this.model, this.reads, this.checkpoints, this.journal, discards)
     this.diffs = new DiffData(this.runner)
-    this.histories = new History(this.runner)
+    this.histories = new History(this.runner, this.model)
     this.previews = new MergePreviews(this.runner)
     this.trailers = new Trailers(this.runner)
   }
@@ -139,8 +139,8 @@ export class GitRepository {
 
   /**
    * Notes what a watcher saw change, which is what the next snapshot asked for reads: these paths in the working
-   * tree, relative to the working directory with `/` between their parts; `'index'` when git's index changed and no
-   * ref did, which reads the whole status and keeps the refs; or everything when it could not say
+   * tree, as git names them, from the top of the checkout; `'index'` when git's index changed and no ref did, which
+   * reads the whole status and keeps the refs; or everything when it could not say
    */
   noteChanged(paths: string[] | 'index' | null): void {
     this.reads.forget()
@@ -208,10 +208,7 @@ export class GitRepository {
     return this.reads.listUntracked(directory)
   }
 
-  /**
-   * The directories git ignores under the working directory, relative to it: what a watcher of the working
-   * tree need not report from.
-   */
+  /** The directories git ignores, named from the top of the checkout: what a watcher of the working tree need not report from */
   listIgnoredDirectories(): Promise<string[]> {
     return this.reads.listIgnoredDirectories()
   }
@@ -225,14 +222,19 @@ export class GitRepository {
   }
 
   /**
-   * Efficient multi-path diff: issues a single `git diff -- path1 path2 …`
-   * for tracked files and builds synthetic diffs for untracked ones, avoiding
-   * one git subprocess per file.
+   * What several files changed since the last commit, as one patch: a single `git diff` for those git tracks, and an
+   * untracked one drawn as added. Each is named from the top of the checkout or by its whole path on disk, and one
+   * outside the checkout is drawn as added too.
    */
   readDiffs(paths: string[]): Promise<string> {
     return this.reads.readDiffs(paths)
   }
 
+  /**
+   * A file's text: as the working tree has it, as the last commit has it, or as it is staged. Empty where the commit or
+   * the index has no such file, and refused where the working tree has none. The file is named from the top of the
+   * checkout, as a status names it, or by its whole path on disk.
+   */
   readFileContent(filePath: string, version: 'HEAD' | 'working' | 'index' = 'working'): Promise<string> {
     return this.reads.readFileContent(filePath, version)
   }
@@ -424,8 +426,9 @@ export class GitRepository {
    * A page of history to draw: from `refs` (`HEAD` when none), each commit with its parents and the refs at it,
    * never one before a commit that descends from it; or from the `cursor` the page before gave, which continues
    * from where the first page stood, so the pages neither repeat nor drop a commit whatever moves meanwhile. With
-   * `path`, that file's history from the first ref, followed across its renames. `signal` stops the read, which then
-   * rejects with a `GitError` coded `aborted`: for a page whoever asked no longer wants.
+   * `path`, that file's history from the first ref, followed across its renames: named from the top of the checkout, or
+   * by its whole path on disk. `signal` stops the read, which then rejects with a `GitError` coded `aborted`: for a page
+   * whoever asked no longer wants.
    */
   history(options?: { refs?: string[]; cursor?: string; path?: string; limit?: number; signal?: AbortSignal }): Promise<HistoryPage> {
     return this.histories.page(options)
@@ -433,9 +436,10 @@ export class GitRepository {
 
   /**
    * Who last changed each line of a file, at `revision` or as the working tree has it, in line order, leaving out
-   * the commits the repository lists to be ignored. `onLines` is handed each group of lines as git finds it. Blame
-   * runs the conversion programs a repository names, as a diff does, so it is refused like any other command in a
-   * repository not trusted to. `signal` stops it, rejecting with a `GitError` coded `aborted`.
+   * the commits the repository lists to be ignored. The file is named from the top of the checkout, or by its whole
+   * path on disk. `onLines` is handed each group of lines as git finds it. Blame runs the conversion programs a
+   * repository names, as a diff does, so it is refused like any other command in a repository not trusted to. `signal`
+   * stops it, rejecting with a `GitError` coded `aborted`.
    */
   blame(filePath: string, options?: { revision?: string; onLines?: (lines: BlameLine[]) => void; signal?: AbortSignal }): Promise<BlameLine[]> {
     return this.blames.blame(filePath, options)
@@ -755,7 +759,7 @@ export class GitRepository {
 
   /**
    * A file's bytes: as the working tree has it, as the last commit has it, or as it is staged. Nothing when
-   * there is no such file, or it could not be read.
+   * there is no such file, or it could not be read. The file is named as for `readFileContent`.
    */
   readFileBytes(filePath: string, version: 'HEAD' | 'working' | 'index' = 'working'): Promise<Buffer | undefined> {
     return this.reads.readFileBytes(filePath, version)

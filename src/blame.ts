@@ -84,11 +84,11 @@ export class Blame {
 
   /**
    * Who last changed each line of a file, at `revision` (the working tree's file when none is named), in line order.
-   * `onLines` is handed each group as git finds it, in the order git finds them. The path is from the top of the
-   * checkout.
+   * `onLines` is handed each group as git finds it, in the order git finds them.
    */
   async blame(filePath: string, { revision, onLines, signal }: { revision?: string; onLines?: (lines: BlameLine[]) => void; signal?: AbortSignal } = {}): Promise<BlameLine[]> {
     const top = await this.model.checkoutTop()
+    const name = await this.model.nameOf(filePath)
     // Reuse held settings to avoid an extra `git config` spawn on every blame
     const settings = await this.runner.settings.read()
     const configured = settings.value('blame.ignorerevsfile')?.trim()
@@ -96,7 +96,7 @@ export class Blame {
     const reader = new IncrementalBlame(onLines)
     const result = await this.runner.read([
       '-c', 'core.quotepath=false', '-C', top, 'blame', '--incremental', ...(ignoring ? ['--ignore-revs-file', IGNORE_FILE] : []),
-      ...(revision ? [refArgument(revision, 'revision')] : []), '--', filePath,
+      ...(revision ? [refArgument(revision, 'revision')] : []), '--', name,
     ], { onOutput: chunk => reader.take(chunk), signal })
     if (!result.success) throw failure(result, `Failed to read who changed ${filePath}`)
     return [...reader.lines].sort((a, b) => a.line - b.line)

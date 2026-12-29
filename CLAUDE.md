@@ -12,6 +12,9 @@ it is for and the rules that hold it together; this is what to know before chang
 - `src/repository.ts` is the class a host calls. It composes four parts and each of its methods is one of
   theirs: `runner.ts` runs git (lanes, locks, results), `model.ts` keeps the snapshot and says what changed,
   `reads.ts` and `writes.ts` are what the names say.
+- `src/paths.ts` names a file of the checkout, and refuses one outside it. **A path from the folder that was opened is
+  not a file's name**: it is taken from the top, or by its whole path (`RepositoryModel.nameOf`), and
+  `tests/ways-in.spec.ts` asks every method that takes a file for one, over a checkout opened in every way.
 - `src/status.ts` reads `git status --porcelain=v2`; `errors.ts` reads why a command failed; `hunks.ts`,
   `objects.ts` and `progress.ts` each hold one mechanism.
 - `src/trust.ts` reads what a repository would have git run and gates every command on it. **A setting is
